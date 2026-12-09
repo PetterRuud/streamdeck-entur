@@ -1,0 +1,56 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "Entur",
+  "Version": "0.2.0.0",
+  "Author": "Petter",
+  "Description": "Minutes until the next bus, tram, metro or train from your stop, with realtime data from Entur.",
+  "URL": "https://developer.entur.org",
+  "Category": "Entur",
+  "CategoryIcon": "imgs/plugin/category-icon",
+  "Icon": "imgs/plugin/marketplace",
+  "CodePath": "bin/plugin.js",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "12"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Nodejs": {
+    "Version": "24",
+    "Debug": "enabled"
+  },
+  "UUID": "com.petter.entur",
+  "Actions": [
+    {
+      "Name": "Next departure",
+      "UUID": "com.petter.entur.journey",
+      "Icon": "imgs/actions/departure/icon",
+      "Tooltip": "Minutes until the next departure from a stop",
+      "PropertyInspectorPath": "ui/next-departure.html",
+      "Controllers": ["Keypad", "Encoder"],
+      "Encoder": {
+        "layout": "layouts/departures.json",
+        "Icon": "imgs/actions/departure/encoder-icon",
+        "TriggerDescription": {
+          "Rotate": "Scroll departures",
+          "Push": "Refresh",
+          "Touch": "Switch view"
+        }
+      },
+      "States": [
+        {
+          "Image": "imgs/actions/departure/key",
+          "ShowTitle": false
+        }
+      ]
+    }
+  ]
+}

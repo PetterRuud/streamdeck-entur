@@ -1,0 +1,42 @@
+# Entur for Stream Deck
+
+A Stream Deck key that counts down to the next departure from a stop, using realtime data from [Entur](https://developer.entur.org).
+
+## The key
+
+- Line badge in the line's colour, minutes to departure, destination.
+- Green dot: realtime. Grey dot and "ca": timetable only.
+- ⚠ when the departure has a service alert or is cancelled.
+- Bottom bar: the next two departures, or, with a walk time set, when to leave (green → `LEAVE NOW` → `RUN!`).
+- Press the key to step through upcoming departures (or refresh, if configured). It returns to the first after 10 seconds.
+
+## The dial (Stream Deck +)
+
+- The touch screen lists the next three departures, each with its countdown coloured by when to leave.
+- Turn to scroll through later departures (back to the top after 20 seconds), press to refresh, tap to switch to a single large countdown.
+- The screen is a custom layout (`layouts/departures.json`) with one full-size pixmap that the plugin draws as an SVG.
+
+## Settings
+
+Search for a stop by name, tick the lines and directions you care about (none ticked = all), set walk time, refresh interval and key-press behaviour.
+
+## Development
+
+Requires Node.js 24 and Stream Deck 7.1+.
+
+```sh
+pnpm install
+pnpm test        # unit tests (vitest)
+pnpm typecheck
+pnpm build       # bundles to com.petter.entur.sdPlugin/bin
+pnpm validate    # validates the manifest
+pnpm watch       # rebuild and restart the plugin on change
+```
+
+Code layout:
+
+- `src/entur/client.ts` – geocoder and journey planner requests
+- `src/departures.ts` – pure logic: filtering, which departure to show, urgency
+- `src/render.ts` – draws the key (144×144) and dial screen (200×100) as SVGs
+- `src/actions/next-departure.ts` – the Stream Deck action: per-key state, polling, property inspector messages
+- `com.petter.entur.sdPlugin/ui/next-departure.html` – the settings panel

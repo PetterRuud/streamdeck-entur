@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Next departure</title>
+    <style>
+      :root {
+        --bg: #2d2d2d;
+        --field: #3d3d3d;
+        --field-hover: #454545;
+        --text: #d8d8d8;
+        --muted: #969696;
+        --accent: #0a84ff;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 8px 12px 16px 0;
+        background: var(--bg);
+        color: var(--text);
+        font: 9pt -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      }
+      .item { display: flex; align-items: flex-start; min-height: 30px; margin: 4px 0; }
+      .label { flex: 0 0 94px; padding: 7px 10px 0 0; text-align: right; color: var(--muted); }
+      .value { flex: 1; min-width: 0; position: relative; }
+      input, select {
+        width: 100%;
+        height: 26px;
+        padding: 0 6px;
+        border: 1px solid transparent;
+        border-radius: 3px;
+        background: var(--field);
+        color: var(--text);
+        font: inherit;
+        outline: none;
+      }
+      input:focus, select:focus { border-color: var(--accent); }
+      input[type='number'] { width: 70px; }
+      .hint { color: var(--muted); font-size: 8pt; margin-top: 4px; line-height: 1.35; }
+      .selected-stop { padding-top: 6px; font-weight: 600; }
+      .results {
+        position: absolute; left: 0; right: 0; top: 28px; z-index: 2;
+        background: #262626; border: 1px solid #4a4a4a; border-radius: 3px;
+        max-height: 220px; overflow-y: auto; display: none;
+      }
+      .results.open { display: block; }
+      .results div { padding: 6px 8px; cursor: pointer; }
+      .results div:hover, .results div.active { background: var(--field-hover); }
+      .results small { color: var(--muted); margin-left: 4px; }
+      .routes { display: flex; flex-direction: column; gap: 2px; padding-top: 4px; }
+      .route { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 2px 0; }
+      .route input { width: auto; height: auto; margin: 0; }
+      .badge {
+        display: inline-block; min-width: 28px; padding: 1px 5px; border-radius: 4px;
+        font-weight: 700; text-align: center; font-size: 8.5pt;
+      }
+      .route .dest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .row { display: flex; align-items: center; gap: 6px; }
+      .error { color: #ff6b6b; }
+      button.link {
+        background: none; border: none; color: var(--accent); padding: 0;
+        font: inherit; cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="item">
+      <div class="label">Stop</div>
+      <div class="value">
+        <input id="search" type="text" placeholder="Search for a stop…" autocomplete="off" />
+        <div id="results" class="results"></div>
+        <div id="stop" class="selected-stop"></div>
+      </div>
+    </div>
+
+    <div class="item" id="routes-item" hidden>
+      <div class="label">Lines</div>
+      <div class="value">
+        <div id="routes" class="routes"></div>
+        <div id="routes-hint" class="hint"></div>
+      </div>
+    </div>
+
+    <div class="item">
+      <div class="label">Walk to stop</div>
+      <div class="value">
+        <div class="row">
+          <input id="walk" type="number" min="0" max="60" step="1" />
+          <span>min</span>
+        </div>
+        <div class="hint">Shows when to leave. 0 shows a plain countdown.</div>
+      </div>
+    </div>
+
+    <div class="item">
+      <div class="label">Refresh</div>
+      <div class="value">
+        <select id="refresh">
+          <option value="15">Every 15 seconds</option>
+          <option value="30">Every 30 seconds</option>
+          <option value="60">Every minute</option>
+          <option value="120">Every 2 minutes</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="item">
+      <div class="label">Key press</div>
+      <div class="value">
+        <select id="keypress">
+          <option value="next">Show next departure</option>
+          <option value="refresh">Refresh now</option>
+        </select>
+        <div class="hint">On a dial: turn to scroll, press to refresh, tap the screen to switch between list and countdown.</div>
+      </div>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const els = {
+        search: $('search'),
+        results: $('results'),
+        stop: $('stop'),
+        routesItem: $('routes-item'),
+        routes: $('routes'),
+        routesHint: $('routes-hint'),
+        walk: $('walk'),
+        refresh: $('refresh'),
+        keypress: $('keypress'),
+      };
+
+      let websocket = null;
+      let uuid = null;
+      let actionUuid = null;
+      let settings = {};
+      let routeOptions = [];
+      let routesLoading = false;
+      let routesError = '';
+      let searchTimer = null;
+      let latestSearch = '';
+      let activeResult = -1;
+
+      // Called by Stream Deck when the property inspector loads.
+      // eslint-disable-next-line no-unused-vars
+      function connectElgatoStreamDeckSocket(port, inUUID, registerEvent, info, actionInfo) {
+        uuid = inUUID;
+        const parsed = JSON.parse(actionInfo);
+        actionUuid = parsed.action;
+        settings = parsed.payload.settings || {};
+        render();
+
+        websocket = new WebSocket('ws://127.0.0.1:' + port);
+        websocket.onopen = () => {
+          websocket.send(JSON.stringify({ event: registerEvent, uuid }));
+          if (settings.stopId) loadRoutes(settings.stopId);
+        };
+        websocket.onmessage = (msg) => {
+          const data = JSON.parse(msg.data);
+          if (data.event === 'didReceiveSettings') {
+            settings = data.payload.settings || {};
+            render();
+          } else if (data.event === 'sendToPropertyInspector') {
+            onPluginMessage(data.payload);
+          }
+        };
+      }
+
+      function sendToPlugin(payload) {
+        if (!websocket || websocket.readyState !== WebSocket.OPEN) return;
+        websocket.send(JSON.stringify({ action: actionUuid, event: 'sendToPlugin', context: uuid, payload }));
+      }
+
+      function saveSettings(patch) {
+        settings = Object.assign({}, settings, patch);
+        if (websocket && websocket.readyState === WebSocket.OPEN) {
+          websocket.send(JSON.stringify({ event: 'setSettings', context: uuid, payload: settings }));
+        }
+        render();
+      }
+
+      function onPluginMessage(msg) {
+        if (!msg || typeof msg !== 'object') return;
+        if (msg.type === 'stops' && msg.text === latestSearch) {
+          showResults(msg.stops);
+        } else if (msg.type === 'routes' && msg.stopId === settings.stopId) {
+          routeOptions = msg.routes;
+          routesLoading = false;
+          routesError = '';
+          renderRoutes();
+        } else if (msg.type === 'error') {
+          if (msg.request === 'getRoutes') {
+            routesLoading = false;
+            routesError = 'Could not load lines: ' + msg.message;
+            renderRoutes();
+          } else {
+            els.results.innerHTML = '<div class="error">Search failed: ' + escapeHtml(msg.message) + '</div>';
+            els.results.classList.add('open');
+          }
+        }
+      }
+
+      // ---- Stop search ----
+
+      els.search.addEventListener('input', () => {
+        clearTimeout(searchTimer);
+        const text = els.search.value.trim();
+        if (text.length < 2) {
+          closeResults();
+          return;
+        }
+        searchTimer = setTimeout(() => {
+          latestSearch = text;
+          sendToPlugin({ type: 'searchStops', text });
+        }, 250);
+      });
+
+      els.search.addEventListener('keydown', (e) => {
+        const items = [...els.results.children].filter((el) => el.dataset.id);
+        if (!items.length) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          activeResult = (activeResult + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+          items.forEach((el, i) => el.classList.toggle('active', i === activeResult));
+        } else if (e.key === 'Enter') {
+          const target = items[Math.max(0, activeResult)];
+          selectStop(target.dataset.id, target.dataset.label);
+        } else if (e.key === 'Escape') {
+          closeResults();
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        if (!els.results.contains(e.target) && e.target !== els.search) closeResults();
+      });
+
+      function showResults(stops) {
+        activeResult = -1;
+        if (!stops.length) {
+          els.results.innerHTML = '<div>No stops found</div>';
+        } else {
+          els.results.innerHTML = stops
+            .map(
+              (s) =>
+                '<div data-id="' + escapeHtml(s.id) + '" data-label="' + escapeHtml(s.label) + '">' +
+                escapeHtml(s.label) + '<small>' + escapeHtml(describeCategories(s.categories)) + '</small></div>'
+            )
+            .join('');
+          for (const el of els.results.children) {
+            el.addEventListener('click', () => selectStop(el.dataset.id, el.dataset.label));
+          }
+        }
+        els.results.classList.add('open');
+      }
+
+      function closeResults() {
+        els.results.classList.remove('open');
+        activeResult = -1;
+      }
+
+      function selectStop(id, label) {
+        closeResults();
+        els.search.value = '';
+        routeOptions = [];
+        saveSettings({ stopId: id, stopName: label, routes: [] });
+        loadRoutes(id);
+      }
+
+      function loadRoutes(stopId) {
+        routesLoading = true;
+        routesError = '';
+        renderRoutes();
+        sendToPlugin({ type: 'getRoutes', stopId });
+      }
+
+      const CATEGORY_NAMES = {
+        onstreetBus: 'bus', busStation: 'bus', coachStation: 'bus',
+        metroStation: 'metro', onstreetTram: 'tram', tramStation: 'tram',
+        railStation: 'train', ferryStop: 'ferry', harbourPort: 'ferry', airport: 'airport',
+      };
+      function describeCategories(categories) {
+        const names = [...new Set((categories || []).map((c) => CATEGORY_NAMES[c]).filter(Boolean))];
+        return names.join(', ');
+      }
+
+      // ---- Routes ----
+
+      function renderRoutes() {
+        els.routesItem.hidden = !settings.stopId;
+        if (!settings.stopId) return;
+
+        const selected = new Set(settings.routes || []);
+        // Keep saved routes visible even when they have no departures right now.
+        const options = routeOptions.slice();
+        for (const key of selected) {
+          if (!options.some((o) => o.key === key)) {
+            const [, destination] = key.split('|');
+            options.push({ key, lineCode: '?', destination: destination || key, colour: '#555555', textColour: '#ffffff' });
+          }
+        }
+
+        els.routes.innerHTML = options
+          .map(
+            (r) =>
+              '<label class="route"><input type="checkbox" value="' + escapeHtml(r.key) + '"' +
+              (selected.has(r.key) ? ' checked' : '') + ' />' +
+              '<span class="badge" style="background:' + escapeHtml(r.colour) + ';color:' + escapeHtml(r.textColour) + '">' +
+              escapeHtml(r.lineCode) + '</span><span class="dest">' + escapeHtml(r.destination) + '</span></label>'
+          )
+          .join('');
+        for (const box of els.routes.querySelectorAll('input')) {
+          box.addEventListener('change', () => {
+            const routes = [...els.routes.querySelectorAll('input:checked')].map((b) => b.value);
+            saveSettings({ routes });
+          });
+        }
+
+        if (routesError) {
+          els.routesHint.innerHTML = '<span class="error">' + escapeHtml(routesError) + '</span> <button class="link" id="retry">Retry</button>';
+          $('retry').addEventListener('click', () => loadRoutes(settings.stopId));
+        } else if (routesLoading) {
+          els.routesHint.textContent = 'Loading lines…';
+        } else if (!options.length) {
+          els.routesHint.textContent = 'No departures in the next 24 hours.';
+        } else {
+          els.routesHint.textContent = selected.size
+            ? 'Only the checked lines and directions are shown.'
+            : 'No lines checked: all departures are shown.';
+        }
+      }
+
+      // ---- Simple fields ----
+
+      els.walk.addEventListener('change', () => {
+        const value = Math.min(60, Math.max(0, parseInt(els.walk.value, 10) || 0));
+        saveSettings({ walkMinutes: value });
+      });
+      els.refresh.addEventListener('change', () => saveSettings({ refreshSeconds: parseInt(els.refresh.value, 10) }));
+      els.keypress.addEventListener('change', () => saveSettings({ keyPress: els.keypress.value }));
+
+      function render() {
+        els.stop.textContent = settings.stopName || '';
+        els.stop.hidden = !settings.stopName;
+        if (document.activeElement !== els.walk) els.walk.value = settings.walkMinutes ?? 0;
+        els.refresh.value = String(settings.refreshSeconds ?? 30);
+        els.keypress.value = settings.keyPress ?? 'next';
+        renderRoutes();
+      }
+
+      function escapeHtml(value) {
+        return String(value).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+      }
+    </script>
+  </body>
+</html>
