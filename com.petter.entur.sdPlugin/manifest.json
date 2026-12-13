@@ -1,7 +1,7 @@
 {
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "Name": "Entur",
-  "Version": "0.2.0.0",
+  "Version": "1.0.0.0",
   "Author": "Petter",
   "Description": "Minutes until the next bus, tram, metro or train from your stop, updated in realtime. Data made available by Entur under the Norwegian Licence for Open Government Data (NLOD).",
   "URL": "https://github.com/PetterRuud/streamdeck-entur",
