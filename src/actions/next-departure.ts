@@ -13,8 +13,7 @@ import streamDeck, {
 } from '@elgato/streamdeck';
 
 import {
-  buildDialList,
-  buildKeyView,
+  buildView,
   type Departure,
   type DialView,
   filterDepartures,
@@ -58,8 +57,13 @@ type ControlState = {
   /** Dial only: a list of departures, or one big countdown. */
   dialMode: 'list' | 'single';
   settings: NextDepartureSettings;
+  /** Bumped when the stop or lines change, so results for the old ones are dropped. */
+  source: number;
   departures: Departure[];
+  /** When the last request finished, whether or not it succeeded; schedules the next. */
   fetchedAt: number;
+  /** When departures were last fetched successfully. */
+  updatedAt: number;
   fetching: boolean;
   error?: string;
   offset: number;
@@ -69,8 +73,6 @@ type ControlState = {
 
 const DEFAULT_REFRESH_SECONDS = 30;
 const MIN_REFRESH_SECONDS = 15;
-/** Show the error instead of the countdown when data is older than this. */
-const STALE_AFTER_MS = 15 * 60_000;
 /** Return to the first departure this long after the last key press / dial turn. */
 const OFFSET_RESET_MS = 10_000;
 const DIAL_OFFSET_RESET_MS = 20_000;
@@ -93,8 +95,10 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
       action: ev.action,
       dialMode: 'list',
       settings: ev.payload.settings,
+      source: 0,
       departures: [],
       fetchedAt: 0,
+      updatedAt: 0,
       fetching: false,
       offset: 0,
       offsetResetAt: 0,
@@ -133,8 +137,10 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
       JSON.stringify(previous.routes ?? []) !==
         JSON.stringify(state.settings.routes ?? []);
     if (sourceChanged) {
+      state.source += 1;
       state.departures = [];
       state.fetchedAt = 0;
+      state.updatedAt = 0;
       state.error = undefined;
       state.offset = 0;
       void this.#refresh(ev.action.id);
@@ -281,34 +287,44 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
     state.fetching = true;
     this.#render(state);
 
-    let ok = false;
+    const source = state.source;
+    let departures: Departure[] | undefined;
+    let error = '';
     try {
       const lineIds = [...new Set(routes.map(lineIdFromRouteKey))];
       const stop = await getDepartures(stopId, { count: 40, lineIds });
-      // Settings may have changed while the request was in flight.
-      if (state.settings.stopId !== stopId) {
-        return 'skipped';
-      }
       if (!stop) {
         throw new Error('Stop not found');
       }
-      state.departures = filterDepartures(
+      departures = filterDepartures(
         stop.estimatedCalls.map(normalizeCall),
         routes
       );
-      state.error = undefined;
-      ok = true;
-    } catch (error) {
-      state.error = error instanceof Error ? error.message : String(error);
-      logger.warn(`Fetching departures for ${stopId} failed: ${state.error}`);
+    } catch (e) {
+      error = (e instanceof Error ? e.message : String(e)) || 'Request failed';
     } finally {
-      // Also set on failure, so a failing API is retried at the normal interval.
-      state.fetchedAt = Date.now();
       state.fetching = false;
     }
 
+    // The stop or lines changed while the request was in flight. Drop the
+    // result and leave fetchedAt at 0, so the next tick fetches the new ones.
+    if (state.source !== source) {
+      return 'skipped';
+    }
+
+    // Set on failure too, so a failing API is retried at the normal interval.
+    state.fetchedAt = Date.now();
+    if (departures) {
+      state.departures = departures;
+      state.updatedAt = state.fetchedAt;
+      state.error = undefined;
+    } else {
+      state.error = error;
+      logger.warn(`Fetching departures for ${stopId} failed: ${error}`);
+    }
+
     this.#render(state);
-    return ok ? 'ok' : 'failed';
+    return departures ? 'ok' : 'failed';
   }
 
   #render(state: ControlState): void {
@@ -333,27 +349,11 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
       return { kind: 'setup' };
     }
 
-    const now = Date.now();
-    const stale = now - state.fetchedAt > STALE_AFTER_MS;
-    if (state.error && (stale || !state.departures.length)) {
-      return { kind: 'error', message: state.error };
-    }
-    if (!state.fetchedAt) {
-      return { kind: 'loading', stopName };
-    }
-
-    const walkMinutes = state.settings.walkMinutes ?? 0;
-    if (state.action.isDial() && state.dialMode === 'list') {
-      return buildDialList(
-        state.departures,
-        now,
-        walkMinutes,
-        state.offset,
-        stopName ?? ''
-      );
-    }
-
-    const view = buildKeyView(state.departures, now, walkMinutes, state.offset);
-    return view.kind === 'empty' ? { kind: 'empty', stopName } : view;
+    return buildView(state, Date.now(), {
+      stopName,
+      walkMinutes: state.settings.walkMinutes ?? 0,
+      offset: state.offset,
+      dialList: state.action.isDial() && state.dialMode === 'list',
+    });
   }
 }

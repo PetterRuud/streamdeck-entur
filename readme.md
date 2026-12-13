@@ -7,6 +7,7 @@ A Stream Deck key that counts down to the next departure from a stop, using real
 - Line badge in the line's colour, minutes to departure, destination.
 - Green dot: realtime. Grey dot and "ca": timetable only.
 - ⚠ when the departure has a service alert or is cancelled.
+- If Entur can't be reached, it keeps counting down from the last data for up to 15 minutes, then shows "No data".
 - Bottom bar: the next two departures, or, with a walk time set, when to leave (green → `LEAVE NOW` → `RUN!`).
 - Press the key to step through upcoming departures (or refresh, if configured). It returns to the first after 10 seconds.
 - A press that refreshes shows a warning if it fails (or no stop is set), and a tick if it succeeds without changing the key.

@@ -321,3 +321,47 @@ export function buildDialList(
 
   return { kind: 'list', title, rows, first: start + 1, total: upcoming.length };
 }
+
+/** Cached departures are shown through an outage until they are this old. */
+const STALE_AFTER_MS = 15 * MINUTE;
+
+/** What a key or dial knows about the departures from its stop. */
+export type Feed = {
+  departures: Departure[];
+  /** When the last request finished, whether or not it succeeded; 0 before the first. */
+  fetchedAt: number;
+  /** When departures were last fetched successfully; 0 if never. */
+  updatedAt: number;
+  /** Why the last request failed; unset once one succeeds. */
+  error?: string;
+};
+
+/**
+ * Picks what a key or dial shows for a stop.
+ *
+ * Through a short outage it keeps counting down the cached departures. Once
+ * they are more than 15 minutes old, or none are left, it shows the error:
+ * an outage must not look like "no trips", which only fresh data can say.
+ */
+export function buildView(
+  feed: Feed,
+  now: number,
+  options: { stopName?: string; walkMinutes: number; offset: number; dialList: boolean }
+): KeyView | DialView {
+  const error = feed.error ? { kind: 'error' as const, message: feed.error } : undefined;
+  if (error && now - feed.updatedAt > STALE_AFTER_MS) {
+    return error;
+  }
+  if (!feed.fetchedAt) {
+    return { kind: 'loading', stopName: options.stopName };
+  }
+
+  const { stopName, walkMinutes, offset } = options;
+  const view = options.dialList
+    ? buildDialList(feed.departures, now, walkMinutes, offset, stopName ?? '')
+    : buildKeyView(feed.departures, now, walkMinutes, offset);
+  if (view.kind === 'empty') {
+    return error ?? { kind: 'empty', stopName };
+  }
+  return view;
+}

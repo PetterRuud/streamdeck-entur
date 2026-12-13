@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   buildDialList,
   buildKeyView,
+  buildView,
   type Departure,
+  type Feed,
   filterDepartures,
   minutesUntil,
   normalizeCall,
@@ -233,5 +235,57 @@ describe('buildDialList', () => {
 
   it('returns empty with the stop name when nothing is left', () => {
     expect(buildDialList([], NOW, 0, 0, 'Jar')).toEqual({ kind: 'empty', stopName: 'Jar' });
+  });
+});
+
+describe('buildView', () => {
+  const key = { stopName: 'Jar', walkMinutes: 0, offset: 0, dialList: false };
+  const dial = { ...key, dialList: true };
+  const fresh: Feed = { departures: [dep(5), dep(12)], fetchedAt: NOW, updatedAt: NOW };
+
+  it('is loading until the first request finishes', () => {
+    expect(buildView({ departures: [], fetchedAt: 0, updatedAt: 0 }, NOW, key)).toEqual({
+      kind: 'loading',
+      stopName: 'Jar',
+    });
+  });
+
+  it('shows the next departure on a key and the list on a dial', () => {
+    expect(buildView(fresh, NOW, key)).toMatchObject({ kind: 'departure', main: '5' });
+    expect(buildView(fresh, NOW, dial)).toMatchObject({ kind: 'list', title: 'Jar' });
+  });
+
+  it('says "no trips" when fresh data has none', () => {
+    expect(buildView({ ...fresh, departures: [] }, NOW, key)).toEqual({ kind: 'empty', stopName: 'Jar' });
+  });
+
+  it('shows the error when the first request fails', () => {
+    const feed: Feed = { departures: [], fetchedAt: NOW, updatedAt: 0, error: 'fetch failed' };
+    expect(buildView(feed, NOW, key)).toEqual({ kind: 'error', message: 'fetch failed' });
+  });
+
+  describe('during an outage', () => {
+    // Data fetched at NOW; every request since has failed, the last one just now.
+    const at = (minutes: number) => NOW + minutes * MIN;
+    const outage = (minutes: number, departures = fresh.departures): Feed => ({
+      departures,
+      fetchedAt: at(minutes),
+      updatedAt: NOW,
+      error: 'fetch failed',
+    });
+    const error = { kind: 'error', message: 'fetch failed' };
+
+    it('keeps counting down the cached departures', () => {
+      expect(buildView(outage(2), at(2), key)).toMatchObject({ kind: 'departure', main: '3' });
+    });
+
+    it('shows the error, not "no trips", once the cached departures have left', () => {
+      expect(buildView(outage(13), at(13), key)).toEqual(error);
+      expect(buildView(outage(13), at(13), dial)).toEqual(error);
+    });
+
+    it('shows the error once the data is over 15 minutes old', () => {
+      expect(buildView(outage(16, [dep(5), dep(40)]), at(16), key)).toEqual(error);
+    });
   });
 });
