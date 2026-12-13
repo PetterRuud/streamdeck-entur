@@ -1,5 +1,7 @@
 # Entur for Stream Deck
 
+[![Latest release](https://img.shields.io/github/v/release/PetterRuud/streamdeck-entur)](https://github.com/PetterRuud/streamdeck-entur/releases/latest)
+
 A Stream Deck key that counts down to the next departure from a stop, using realtime data from [Entur](https://developer.entur.org).
 
 ## The key
