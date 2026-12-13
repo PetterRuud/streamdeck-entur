@@ -14,6 +14,7 @@ import streamDeck, {
 
 import {
   buildView,
+  canStep,
   type Departure,
   type DialView,
   filterDepartures,
@@ -155,7 +156,8 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
       return;
     }
 
-    if ((state.settings.keyPress ?? 'next') === 'next' && state.departures.length) {
+    const walkMinutes = state.settings.walkMinutes ?? 0;
+    if ((state.settings.keyPress ?? 'next') === 'next' && canStep(state, Date.now(), walkMinutes)) {
       state.offset += 1;
       state.offsetResetAt = Date.now() + OFFSET_RESET_MS;
       this.#render(state);

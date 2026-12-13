@@ -365,3 +365,12 @@ export function buildView(
   }
   return view;
 }
+
+/**
+ * Whether a key press can step to another departure: the key shows one, and
+ * another is coming. Otherwise ("No data", "No trips", one left) it refreshes.
+ */
+export function canStep(feed: Feed, now: number, walkMinutes: number): boolean {
+  const view = buildView(feed, now, { walkMinutes, offset: 0, dialList: false });
+  return view.kind === 'departure' && upcomingDepartures(feed.departures, now, walkMinutes).length > 1;
+}

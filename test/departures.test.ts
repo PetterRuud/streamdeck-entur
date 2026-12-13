@@ -4,6 +4,7 @@ import {
   buildDialList,
   buildKeyView,
   buildView,
+  canStep,
   type Departure,
   type Feed,
   filterDepartures,
@@ -287,5 +288,26 @@ describe('buildView', () => {
     it('shows the error once the data is over 15 minutes old', () => {
       expect(buildView(outage(16, [dep(5), dep(40)]), at(16), key)).toEqual(error);
     });
+  });
+});
+
+describe('canStep', () => {
+  const feed: Feed = { departures: [dep(5), dep(12)], fetchedAt: NOW, updatedAt: NOW };
+
+  it('steps when the key shows a departure and another is coming', () => {
+    expect(canStep(feed, NOW, 0)).toBe(true);
+  });
+
+  it('does not step with only one departure left', () => {
+    expect(canStep(feed, NOW + 6 * MIN, 0)).toBe(false);
+  });
+
+  it('does not step while loading', () => {
+    expect(canStep({ departures: [], fetchedAt: 0, updatedAt: 0 }, NOW, 0)).toBe(false);
+  });
+
+  it('does not step when an outage shows "No data", though departures are cached', () => {
+    const outage: Feed = { ...feed, fetchedAt: NOW + 13 * MIN, error: 'fetch failed' };
+    expect(canStep(outage, NOW + 13 * MIN, 0)).toBe(false);
   });
 });
