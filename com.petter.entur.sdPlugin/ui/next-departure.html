@@ -35,6 +35,7 @@
         outline: none;
       }
       input:focus, select:focus { border-color: var(--accent); }
+      input:invalid { border-color: #ff6b6b; }
       input[type='number'] { width: 70px; }
       .hint { color: var(--muted); font-size: 8pt; margin-top: 4px; line-height: 1.35; }
       .selected-stop { padding-top: 6px; font-weight: 600; }
@@ -57,6 +58,7 @@
       .route .dest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
       .row { display: flex; align-items: center; gap: 6px; }
       .error { color: #ff6b6b; }
+      .help { padding-top: 7px; }
       button.link {
         background: none; border: none; color: var(--accent); padding: 0;
         font: inherit; cursor: pointer;
@@ -88,7 +90,7 @@
           <input id="walk" type="number" min="0" max="60" step="1" />
           <span>min</span>
         </div>
-        <div class="hint">Shows when to leave. 0 shows a plain countdown.</div>
+        <div class="hint">Shows when to leave (0–60). 0 shows a plain countdown.</div>
       </div>
     </div>
 
@@ -112,6 +114,13 @@
           <option value="refresh">Refresh now</option>
         </select>
         <div class="hint">On a dial: turn to scroll, press to refresh, tap the screen to switch between list and countdown.</div>
+      </div>
+    </div>
+
+    <div class="item">
+      <div class="label"></div>
+      <div class="value help">
+        <button class="link" id="help" type="button">Help and support</button>
       </div>
     </div>
 
@@ -332,10 +341,23 @@
 
       els.walk.addEventListener('change', () => {
         const value = Math.min(60, Math.max(0, parseInt(els.walk.value, 10) || 0));
+        // Show what was saved (e.g. 60 after typing 90). render() skips the
+        // field while it has focus, and Enter fires change without blurring.
+        els.walk.value = value;
         saveSettings({ walkMinutes: value });
       });
       els.refresh.addEventListener('change', () => saveSettings({ refreshSeconds: parseInt(els.refresh.value, 10) }));
       els.keypress.addEventListener('change', () => saveSettings({ keyPress: els.keypress.value }));
+
+      // ---- Help ----
+
+      const HELP_URL = 'https://github.com/PetterRuud/streamdeck-entur#readme';
+      $('help').addEventListener('click', () => {
+        // Stream Deck opens the page in the default browser.
+        if (websocket && websocket.readyState === WebSocket.OPEN) {
+          websocket.send(JSON.stringify({ event: 'openUrl', payload: { url: HELP_URL } }));
+        }
+      });
 
       function render() {
         els.stop.textContent = settings.stopName || '';

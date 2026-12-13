@@ -9,6 +9,7 @@ A Stream Deck key that counts down to the next departure from a stop, using real
 - ⚠ when the departure has a service alert or is cancelled.
 - Bottom bar: the next two departures, or, with a walk time set, when to leave (green → `LEAVE NOW` → `RUN!`).
 - Press the key to step through upcoming departures (or refresh, if configured). It returns to the first after 10 seconds.
+- A press that refreshes shows a warning if it fails (or no stop is set), and a tick if it succeeds without changing the key.
 
 ## The dial (Stream Deck +)
 
@@ -19,6 +20,14 @@ A Stream Deck key that counts down to the next departure from a stop, using real
 ## Settings
 
 Search for a stop by name, tick the lines and directions you care about (none ticked = all), set walk time, refresh interval and key-press behaviour.
+
+## Data
+
+Data made available by [Entur](https://developer.entur.org) under the [Norwegian Licence for Open Government Data (NLOD)](https://data.norge.no/nlod/en).
+
+## Support
+
+Questions, bugs and ideas: [open an issue](https://github.com/PetterRuud/streamdeck-entur/issues). The "Help and support" link in the key settings opens this page.
 
 ## Development
 
@@ -40,3 +49,4 @@ Code layout:
 - `src/render.ts` – draws the key (144×144) and dial screen (200×100) as SVGs
 - `src/actions/next-departure.ts` – the Stream Deck action: per-key state, polling, property inspector messages
 - `com.petter.entur.sdPlugin/ui/next-departure.html` – the settings panel
+- `assets/marketplace.svg` – source of the plugin icon; export it to `imgs/plugin/marketplace.png` (256×256) and `marketplace@2x.png` (512×512), which Elgato requires as PNG

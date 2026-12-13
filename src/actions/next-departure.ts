@@ -47,6 +47,12 @@ type InspectorRequest =
   | { type: 'searchStops'; text: string }
   | { type: 'getRoutes'; stopId: string };
 
+/**
+ * How a refresh ended. `skipped` means nothing was fetched, but not because
+ * of an error: a request was already running, or the settings changed mid-request.
+ */
+type RefreshResult = 'ok' | 'failed' | 'skipped';
+
 type ControlState = {
   action: KeyAction<NextDepartureSettings> | DialAction<NextDepartureSettings>;
   /** Dial only: a list of departures, or one big countdown. */
@@ -137,7 +143,7 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
     }
   }
 
-  override onKeyDown(ev: KeyDownEvent<NextDepartureSettings>): void {
+  override async onKeyDown(ev: KeyDownEvent<NextDepartureSettings>): Promise<void> {
     const state = this.#controls.get(ev.action.id);
     if (!state) {
       return;
@@ -147,8 +153,16 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
       state.offset += 1;
       state.offsetResetAt = Date.now() + OFFSET_RESET_MS;
       this.#render(state);
-    } else {
-      void this.#refresh(ev.action.id);
+      return;
+    }
+
+    const imageBefore = state.lastImage;
+    const result = await this.#refresh(ev.action.id);
+    if (result === 'failed') {
+      await ev.action.showAlert();
+    } else if (result === 'ok' && state.lastImage === imageBefore) {
+      // Nothing on the key changed, so confirm that the refresh happened.
+      await ev.action.showOk();
     }
   }
 
@@ -166,8 +180,11 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
     this.#render(state);
   }
 
-  override onDialDown(ev: DialDownEvent<NextDepartureSettings>): void {
-    void this.#refresh(ev.action.id);
+  override async onDialDown(ev: DialDownEvent<NextDepartureSettings>): Promise<void> {
+    // Dials have no showOk(); a successful refresh just redraws the screen.
+    if ((await this.#refresh(ev.action.id)) === 'failed') {
+      await ev.action.showAlert();
+    }
   }
 
   override onTouchTap(ev: TouchTapEvent<NextDepartureSettings>): void {
@@ -242,30 +259,35 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
     }
   }
 
-  async #refresh(id: string): Promise<void> {
+  /**
+   * Fetches departures for a control and redraws it.
+   * @returns `failed` when no stop is set or the request failed.
+   */
+  async #refresh(id: string): Promise<RefreshResult> {
     const state = this.#controls.get(id);
     if (!state) {
-      return;
+      return 'skipped';
     }
 
     const { stopId, routes = [] } = state.settings;
     if (!stopId) {
       this.#render(state);
-      return;
+      return 'failed';
     }
 
     if (state.fetching) {
-      return;
+      return 'skipped';
     }
     state.fetching = true;
     this.#render(state);
 
+    let ok = false;
     try {
       const lineIds = [...new Set(routes.map(lineIdFromRouteKey))];
       const stop = await getDepartures(stopId, { count: 40, lineIds });
       // Settings may have changed while the request was in flight.
       if (state.settings.stopId !== stopId) {
-        return;
+        return 'skipped';
       }
       if (!stop) {
         throw new Error('Stop not found');
@@ -275,6 +297,7 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
         routes
       );
       state.error = undefined;
+      ok = true;
     } catch (error) {
       state.error = error instanceof Error ? error.message : String(error);
       logger.warn(`Fetching departures for ${stopId} failed: ${state.error}`);
@@ -285,6 +308,7 @@ export class NextDeparture extends SingletonAction<NextDepartureSettings> {
     }
 
     this.#render(state);
+    return ok ? 'ok' : 'failed';
   }
 
   #render(state: ControlState): void {
