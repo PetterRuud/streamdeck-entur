@@ -53,3 +53,7 @@ Code layout:
 - `src/actions/next-departure.ts` – the Stream Deck action: per-key state, polling, property inspector messages
 - `com.petter.entur.sdPlugin/ui/next-departure.html` – the settings panel
 - `assets/marketplace.svg` – source of the plugin icon; export it to `imgs/plugin/marketplace.png` (256×256) and `marketplace@2x.png` (512×512), which Elgato requires as PNG
+
+## License
+
+[MIT](LICENSE). The build writes the licenses of the npm packages bundled into `bin/plugin.js` to `bin/THIRD_PARTY_NOTICES.txt`, which ships in the plugin package.
